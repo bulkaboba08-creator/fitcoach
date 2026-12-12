@@ -1,0 +1,166 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FitCoach · Дневник</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f5f9;color:#152e47;font:17px/1.45 system-ui}main{max-width:950px;margin:auto;padding:24px}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header b{font-size:26px;letter-spacing:-1px}nav{justify-content:flex-start;margin:22px 0 0;gap:6px}button,input,select,textarea{font:inherit;color:inherit;padding:9px 14px;border:1px solid #c5d3df;background:white;border-radius:10px;max-width:100%}button,select{cursor:pointer}button:hover{border-color:#0562ac}button[aria-pressed=true],.primary{background:#075cac;color:white;border-color:#075cac}button[aria-pressed=true]:before{content:'✓ ';font-weight:bold}nav button{background:transparent;border:none}nav button.active{background:#183c5e;color:white}article{padding:30px 34px;border-radius:18px;background:white;margin-top:16px;border:1px solid #dce5ed}h1{font-size:30px;letter-spacing:-.7px;margin:0 0 18px}h2{font-size:20px;margin:12px 0}label{display:block;font-weight:600;margin:0 0 6px}input,select{font-weight:400}input[type=number]{width:135px}input[type=checkbox]{accent-color:#075cac;width:19px;height:19px;vertical-align:middle}small,.hint{color:#48647e;font-size:15px}.field{padding:12px 0;border-bottom:1px solid #e6ecf1}.options{display:flex;gap:7px;flex-wrap:wrap}.wide{width:100%;margin-top:8px}.callout{background:#e8f4ff;padding:17px 20px;border-radius:12px;margin:18px 0;color:#134e82}footer{margin-top:20px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stats b{font-size:29px;display:block}.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 26px}canvas{width:100%;height:200px}#msg{color:#a03920}button{font-size:16px}textarea{width:100%;height:150px} @media(max-width:670px){main{padding:12px}article{padding:18px}.grid,.stats{grid-template-columns:1fr}h1{font-size:24px}nav button{padding:8px}header b{font-size:22px}}
+</style>
+<main><header><b>FitCoach</b><select id="mode" aria-label="Профиль"><option value="demo">Демо · учебные данные</option><option value="own">Мой дневник</option></select></header>
+<nav></nav><article></article><p id="msg" role="status"></p><small>Записи хранятся в этом браузере. В чат можно перенести сводку вручную.</small></main>
+<script>
+const STEPS=[
+{title:'Какая у тебя цель?',qs:[{key:'goal',type:'single',opts:['Похудеть','Набрать мышечную массу','Держать форму','Больше двигаться для здоровья','Не знаю, подскажи'],other:true,req:true}]},
+{title:'Немного о тебе',note:'Вес по правилам замера: утром, после туалета, до еды и воды, в одной и той же одежде.',qs:[{key:'sex',label:'Пол',type:'single',opts:['Мужской','Женский'],req:true},{key:'age',label:'Возраст',type:'num',min:14,max:100,ph:'19',req:true},{key:'height',label:'Рост, см',type:'num',min:120,max:230,ph:'180',req:true},{key:'weight',label:'Вес, кг',type:'num',min:30,max:250,step:'0.1',ph:'72.4',req:true}]},
+{title:'Какой у тебя обычный день без тренировок?',qs:[{key:'day',type:'single',opts:['В основном сижу: учёба, компьютер','Сижу, но много хожу пешком','Много на ногах','Физическая работа'],other:true,req:true},{key:'steps',label:'Шагов в день, если знаешь',type:'num',min:0,max:60000,ph:'7000'}]},
+{title:'Какая у тебя группа здоровья для физкультуры?',qs:[{key:'group',type:'single',opts:['Основная','Подготовительная','Специальная','Освобождение','Не знаю'],other:true,req:true},{key:'conditions',label:'Тогда отметь, что из этого у тебя есть',type:'multi',opts:['Сердце и сосуды','Повышенное давление','Суставы и позвоночник','Астма','Диабет','Травма или операция за последний год','Ничего из этого'],other:true,req:true,showIf:['group','Не знаю']}]},
+{title:'Какие у тебя тренировки?',qs:[{key:'types',label:'Что делаешь',type:'multi',opts:['Силовые','Бег','Велосипед','Плавание','Игровые','Растяжка и йога','Не знаю, подскажи','Без тренировок, только питание и шаги'],other:true,req:true},{key:'freq',label:'Сколько раз в неделю готов заниматься',type:'single',opts:['1','2','3','4','5+','Не знаю'],req:true,hideIf:['types','Без тренировок, только питание и шаги']},{key:'dur',label:'Сколько минут на одну тренировку',type:'single',opts:['30','45','60','75','90','Не знаю'],req:true,hideIf:['types','Без тренировок, только питание и шаги']},{key:'exp',label:'Опыт тренировок',type:'single',opts:['Опыта нет','Меньше года','1–3 года','Больше 3 лет'],hideIf:['types','Без тренировок, только питание и шаги']},{key:'where',label:'Где удобно заниматься',type:'multi',opts:['Зал','Дома','На улице','Не знаю'],other:true,hideIf:['types','Без тренировок, только питание и шаги']}]},
+{title:'Что с питанием?',qs:[{key:'exclude',label:'Что не ешь',type:'multi',opts:['Ем всё','Мясо','Рыбу','Молочное','Орехи'],other:true,req:true},{key:'meals',label:'Сколько раз в день удобно есть',type:'single',opts:['2','3','4','5+','Не знаю'],req:true}]}
+];
+const $=s=>document.querySelector(s), article=$('article'),mode=$('#mode')
+const tabs=['Анкета','Дневник','Отчет']
+const dateAt=(n=0)=>{let d=new Date();d.setDate(d.getDate()+n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const demo={goal:'Набрать мышечную массу',sex:'Мужской',age:19,height:180,weight:72.4,day:STEPS[2].qs[0].opts[0],group:'Основная',types:['Силовые'],freq:'3',dur:'60',exp:'1–3 года',where:['Зал'],exclude:['Ем всё'],meals:'4'}
+const sample={}
+;[72.4,72.6,72.3,72.5,72.2,72.5,72.3,72.3,72.1,72.4,72.2,72,72.0,72.4].forEach((weight,i)=>{
+ sample[dateAt(i-13)]={weight,rules:true,sleep:8,quality:'4',well:'4',mood:'5',steps:7400+i*50,type:[1,3,5,8,10,13].includes(i)?'Силовые':'Нет',minutes:50,food:i%4?'Да':'Частично'}
+})
+let profile,records,step,day,tab,selectedDate
+function load(){
+ const state=JSON.parse(localStorage.getItem('fitcoach2-'+mode.value)||'null')
+ profile=state?.profile||(mode.value==='demo'?structuredClone(demo):{})
+ records=state?.records||(mode.value==='demo'?structuredClone(sample):{})
+ step=0;selectedDate=dateAt();show(0)
+}
+function save(){localStorage.setItem('fitcoach2-'+mode.value,JSON.stringify({profile,records}))}
+function add(tag,text,parent=article,cls=''){
+ const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e
+}
+function button(parent,text,action,cls=''){let b=add('button',text,parent,cls);b.onclick=action;return b}
+function message(t){$('#msg').textContent=t}
+function choices(parent,obj,key,list,change,multi=false){
+ const group=add('div','',parent,'options')
+ for(const v of list){
+ const b=button(group,v,()=>{
+ if(!multi)obj[key]=v
+ else{
+ const exclusive=['Ем всё','Ничего из этого','Не знаю','Не знаю, подскажи','Без тренировок, только питание и шаги']
+ const a=obj[key]||[]
+ obj[key]=a.includes(v)?a.filter(x=>x!==v):exclusive.includes(v)?[v]:[...a.filter(x=>!exclusive.includes(x)),v]
+ }
+ change()
+ })
+ b.setAttribute('aria-pressed',multi?(obj[key]||[]).includes(v):obj[key]===v)
+ }
+}
+function number(parent,obj,key,min,max,inc=1){
+ const n=add('input','',parent);n.type='number';n.step=inc;n.min=min;n.max=max;n.value=obj[key]??'';n.setAttribute('aria-label',parent.querySelector('label').textContent)
+ n.oninput=()=>{obj[key]=n.value===''?null:+n.value;if(tab===1)calc()};return n
+}
+function field(name,parent=article){const f=add('div','',parent,'field');add('label',name,f);return f}
+function show(index){
+ tab=index;message('');article.replaceChildren();$('nav').replaceChildren()
+ tabs.forEach((v,i)=>button($('nav'),v,()=>{if(i && !profile.done && mode.value==='own')return message('Сначала закончи анкету.');show(i)},i===tab?'active':''))
+ if(!tab)survey()
+ if(tab===1){day=structuredClone(records[selectedDate]||{rules:true,type:'Нет'});diary()}
+ if(tab===2)report()
+}
+const contains=(a,b)=>Array.isArray(a)?a.includes(b):a===b
+function survey(){
+ article.replaceChildren()
+ const s=STEPS[step];add('small','Шаг '+(step+1)+' из 6');add('h1',s.title)
+ if(s.note)add('p',s.note,article,'hint')
+ const visible=s.qs.filter(q=>(!q.showIf||contains(profile[q.showIf[0]],q.showIf[1]))&&(!q.hideIf||!contains(profile[q.hideIf[0]],q.hideIf[1])))
+ for(const q of visible){
+ const f=field(q.label||'Выбери вариант')
+ if(q.type==='num')number(f,profile,q.key,q.min,q.max,Number(q.step||1))
+ else choices(f,profile,q.key,q.other?[...q.opts,'Другое']:q.opts,survey,q.type==='multi')
+ if(contains(profile[q.key],'Другое')){
+ const t=add('input','',f,'wide');t.placeholder='Напиши свой вариант';t.value=profile[q.key+'Text']||'';t.oninput=()=>profile[q.key+'Text']=t.value.trim()
+ }
+ }
+ const bar=add('footer','',article,'line')
+ if(step)button(bar,'Назад',()=>{step--;survey()})
+ button(bar,step===5?'Сохранить профиль':'Далее',()=>{
+ for(const q of visible){
+ const a=profile[q.key]
+ if(q.req&&(a==null||a.length===0)||contains(a,'Другое')&&!profile[q.key+'Text'])return message('Заполни поле: '+(q.label||s.title))
+ }
+ for(const n of article.querySelectorAll('input'))if(!n.reportValidity())return
+ message('')
+ if(step<5){step++;survey();return}
+ profile.done=true;save();article.replaceChildren();add('h1','Стартовый профиль')
+ add('p',profile.goal==='Другое'?profile.goalText:profile.goal)
+ const bmr=10*profile.weight+6.25*profile.height-5*profile.age+(profile.sex==='Мужской'?5:-161)
+ const pal=[1.2,1.375,1.55,1.725][STEPS[2].qs[0].opts.indexOf(profile.day)]
+ const met=MET[profile.types[0]]
+ if(profile.age>=18){
+ add('div','Расход в покое ≈ '+round(bmr)+' ккал в сутки',article,'callout')
+ if(pal&&profile.types.length===1&&met&&+profile.freq&&+profile.dur)add('p','С учетом активности ≈ '+round(bmr*pal+(met-1)*profile.weight*profile.freq*profile.dur/420)+' ккал в сутки')
+ }
+ add('p','Группа здоровья: '+profile.group+'. Ограничения по нагрузке уточняй у врача.')
+ button(article,'Открыть дневник',()=>show(1),'primary')
+ },'primary')
+}
+const MET={'Силовые':5,'Бег':8,'Велосипед':7,'Плавание':6,'Игровые':7,'Растяжка и йога':2.5}
+const round=x=>Math.round(x/10)*10
+function calc(){
+ const box=$('#estimate');if(!box)return
+ const m=MET[day.type]
+ box.textContent=!m?'Для этого занятия нет оценки MET.':day.minutes>0?'Расход сверх покоя ≈ '+round((m-1)*(day.weight||profile.weight)*day.minutes/60)+' ккал':'Укажи длительность'
+}
+function diary(){
+ article.replaceChildren()
+ const top=add('div','',article,'line');add('h1','Вечерняя запись',top)
+ const d=add('input','',top);d.type='date';d.max=dateAt();d.value=selectedDate;d.onchange=()=>{if(d.value&&d.checkValidity()){selectedDate=d.value;show(1)}}
+ const g=add('div','',article,'grid')
+ const wf=field('Вес утром, кг',g);number(wf,day,'weight',30,250,.1)
+ const lab=add('span','',wf);const chk=add('input','',lab);chk.type='checkbox';chk.checked=day.rules;chk.onchange=()=>day.rules=chk.checked;add('small','По правилам',lab)
+ number(field('Сон, часов',g),day,'sleep',0,24,.5)
+ for(const [k,l] of [['quality','Качество сна'],['well','Самочувствие'],['mood','Настроение']])choices(field(l,g),day,k,['1','2','3','4','5'],diary)
+ number(field('Шаги за день',g),day,'steps',0,100000)
+ const types=profile.types.filter(t=>MET[t]);if(profile.types.includes('Другое'))types.push(profile.typesText)
+ if(day.type!=='Нет'&&!types.includes(day.type))types.push(day.type)
+ choices(field('Тренировка',g),day,'type',['Нет',...types],diary)
+ if(day.type!=='Нет'){
+ number(field('Длительность, мин',g),day,'minutes',1,1440)
+ add('div','',article,'callout').id='estimate';calc()
+ }
+ choices(field('Питание по плану'),day,'food',['Да','Частично','Нет'],diary)
+ button(add('footer'), 'Сохранить запись',()=>{
+ for(const n of article.querySelectorAll('input'))if(!n.reportValidity())return
+ if(!day.well||!day.food||day.type!=='Нет'&&!day.minutes)return message('Отметь самочувствие, питание и длительность занятия.')
+ records[selectedDate]=structuredClone(day);save();show(2)
+ },'primary')
+}
+function report(){
+ add('h1','Последние две недели')
+ const days=Array.from({length:14},(_,i)=>records[dateAt(i-13)])
+ const weights=days.map(r=>r?.rules&&r.weight?r.weight:null)
+ function avg(a){const v=a.filter(Boolean);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null}
+ const a=avg(weights.slice(0,7)),b=avg(weights.slice(7))
+ const fmt=v=>v==null?'Нет замеров':v.toFixed(1).replace('.',',')+' кг'
+ const g=add('div','',article,'stats')
+ const change=a&&b?Math.round((b-a)*10)/10:null
+ for(const [title,value] of [['Первая неделя',fmt(a)],['Вторая неделя',fmt(b)],['Изменение',change==null?'Нет данных':(change>0?'+':'')+fmt(change)]]){
+ const f=add('div','',g);add('small',title,f);add('b',value,f)
+ }
+ const c=add('canvas');c.width=1600;c.height=400
+ const ctx=c.getContext('2d');ctx.scale(2,2);ctx.font='14px system-ui';ctx.fillStyle='#45627c'
+ const v=weights.filter(Boolean),lo=Math.min(...v),hi=Math.max(...v)
+ let last=null
+ weights.forEach((w,i)=>{
+ const x=34+i*56
+ ctx.fillText(dateAt(i-13).slice(5).split('-').reverse().join('.'),x-19,188)
+ if(!w){last=null;return}
+ const y=145-(w-lo)/Math.max(.5,hi-lo)*110
+ if(last){ctx.strokeStyle='#1376c6';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(...last);ctx.lineTo(x,y);ctx.stroke()}
+ ctx.fillStyle='#075cac';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();ctx.fillText(String(w).replace('.',','),x-14,y-13);last=[x,y]
+ })
+ const count=days.filter(Boolean).length,food=days.filter(d=>d?.food==='Да').length
+ const summary=[mode.value==='demo'?'Учебные данные':'Мои записи','Цель: '+(profile.goal==='Другое'?profile.goalText:profile.goal),'Заполнено дней: '+count+' из 14. Питание по плану: '+food+'.','Средний вес: '+fmt(a)+' и '+fmt(b)+'. Замеров по неделям: '+weights.slice(0,7).filter(Boolean).length+' и '+weights.slice(7).filter(Boolean).length+'.','Тренировок: '+days.filter(d=>d&&d.type!=='Нет').length+'. Дней с самочувствием 1–2: '+days.filter(d=>d&&+d.well<=2).length+'.'].join('\n')
+ add('p',summary.split('\n').slice(2,3)[0]+' '+summary.split('\n').at(-1))
+ const enough=weights.slice(0,7).filter(Boolean).length>=3&&weights.slice(7).filter(Boolean).length>=3
+ add('div',!enough?'Пока мало сопоставимых замеров. Запиши вес хотя бы в три утра каждой недели.':change<0&&profile.goal==='Набрать мышечную массу'?'Цель – набор массы, а средний вес снизился. В какие дни было трудно следовать плану питания?':'Сравни условия взвешивания и отметки о питании за обе недели.',article,'callout')
+ button(article,'Скопировать сводку для чата',async()=>{
+ try{await navigator.clipboard.writeText(summary);message('Сводка скопирована. Вставь ее в чат.')}catch{const t=add('textarea');t.value=summary;t.select();message('Скопируй выделенный текст вручную.')}
+ },'primary')
+}
+mode.onchange=load;load()
+</script></html>

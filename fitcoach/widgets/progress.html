@@ -1,0 +1,43 @@
+<div id="fc-__ID__">
+<h3>__LABEL__ · Утренний вес за 30 дней</h3>
+<div class="viz-row" data-summary></div>
+<div data-plot></div>
+<p aria-live="polite"></p>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('fc-__ID__')
+const points=__POINTS__
+const weights=points.map(p=>p[1]).filter(x=>x!=null)
+const status=root.querySelector('p')
+root.querySelector('[data-summary]').textContent=weights.length+' замеров по правилам'
+if(!weights.length){status.textContent='Пока нет сопоставимых утренних замеров.';return}
+const low=Math.min(...weights)-.2,high=Math.max(...weights)+.2
+const ns='http://www.w3.org/2000/svg'
+function mark(parent,name,attrs){
+ const e=document.createElementNS(ns,name)
+ Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v))
+ parent.append(e)
+ return e
+}
+const svg=mark(root.querySelector('[data-plot]'),'svg',{width:'100%',height:218,role:'img','aria-label':'Вес в килограммах. Пропущенные дни показаны разрывами.'})
+let prev=null
+const format=w=>w.toFixed(1).replace('.',',')
+for(const fraction of [0,.5,1]){
+ const y=20+155*fraction
+ mark(svg,'line',{x1:46,x2:'96%',y1:y,y2:y,stroke:'var(--border)'})
+ mark(svg,'text',{x:0,y:y+4,fill:'currentColor','font-size':12}).textContent=format(high-(high-low)*fraction)
+}
+points.forEach(([date,w],i)=>{
+ const x=(16+i*80/29)+'%'
+ if([0,10,20,29].includes(i))mark(svg,'text',{x,y:204,'text-anchor':'middle','font-size':12,fill:'currentColor'}).textContent=date
+ if(w==null){prev=null;return}
+ const y=20+(high-w)*155/(high-low)
+ if(prev)mark(svg,'line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'var(--viz-series-1)','stroke-width':2})
+ const text=date+' · '+format(w)+' кг'
+ const dot=mark(svg,'circle',{cx:x,cy:y,r:4,fill:'var(--viz-series-1)','data-tooltip':text})
+ dot.addEventListener('click',()=>status.textContent=text)
+ prev={x,y}
+})
+})()
+</script>

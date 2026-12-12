@@ -1,0 +1,135 @@
+<div id="fc-__ID__">
+<div class="viz-row"><strong>FitCoach</strong><span data-progress></span></div>
+<div data-form></div>
+<p role="alert"></p>
+<div class="viz-row"><button type="button" class="btn" data-back>Назад</button><button type="button" class="btn btn-primary" data-next>Далее</button></div>
+<p aria-live="polite"></p>
+</div>
+<script>
+(()=>{
+const config=__CONFIG__
+const root=document.getElementById('fc-__ID__')
+const find=s=>root.querySelector(s)
+const next=find('[data-next]'), back=find('[data-back]'), alert=find('[role=alert]'), status=find('[aria-live]')
+const host=window.openai
+let answers=config.answers, step=config.step
+const estimate=add(find('[data-form]'),'p');estimate.setAttribute('aria-live','polite')
+const fields=[]
+const panels=[]
+const exclusive=['Ничего из этого','Ем всё','Без тренировок, только питание и шаги','Не знаю','Не знаю, подскажи']
+function add(parent,tag,text='',cls=''){
+ const e=document.createElement(tag)
+ e.textContent=text
+ e.className=cls
+ parent.append(e)
+ return e
+}
+function has(key,value){
+ const v=answers[key]
+ return Array.isArray(v)?v.includes(value):v===value
+}
+function active(q){
+ return (!q.hideIf||!has(...q.hideIf))&&(!q.showIf||has(...q.showIf))
+}
+function update(){
+ alert.textContent=''
+ status.textContent=''
+ refresh()
+ if(host?.setWidgetState)Promise.resolve(host.setWidgetState({modelContent:null,privateContent:{id:config.id,step,answers}})).catch(()=>{})
+}
+function refresh(){
+ panels.forEach((p,i)=>p.style.display=i===step?'':'none')
+ const met=config.met[answers.type]
+ estimate.textContent=step===1&&met&&answers.minutes>0?'Расход сверх покоя ≈ '+Math.round((met-1)*(answers.weight||config.weight)*answers.minutes/600)*10+' ккал':''
+ const last=step===panels.length-1
+ find('[data-progress]').textContent=config.label+' · '+(step+1)+' из '+panels.length
+ back.style.display=step?'':'none'
+ next.textContent=last?'Готово · отправить в чат для разбора':'Далее'
+ for(const {q,wrap,buttons,input} of fields){
+  wrap.style.display=active(q)?'':'none'
+  for(const [b,v] of buttons){
+   const on=has(q.key,v)
+   b.className=on?'btn btn-primary':'btn'
+   b.setAttribute('aria-pressed',String(on))
+   b.textContent=(on?'✓ ':'')+v
+  }
+  if(input){
+   const key=q.other?q.key+'Text':q.key
+   input.parentElement.style.display=!q.other||has(q.key,'Другое')?'':'none'
+   if(document.activeElement!==input)input.value=answers[key]??''
+  }
+ }
+}
+config.steps.forEach((s,i)=>{
+ const panel=add(find('[data-form]'),'section')
+ panels.push(panel)
+ add(panel,'h3',s.title)
+ if(s.note)add(panel,'p',s.note)
+ for(const q of s.qs){
+  const wrap=add(panel,'div')
+  const buttons=[]
+  let input
+  if(q.opts){
+   if(q.label)add(wrap,'p',q.label)
+   const row=add(wrap,'div','','viz-row')
+   for(const v of q.opts.concat(q.other?['Другое']:[])){
+    const b=add(row,'button',v,'btn')
+    b.type='button'
+    buttons.push([b,v])
+    b.onclick=()=>{
+     const a=answers[q.key]||[]
+     if(q.type!=='multi')answers[q.key]=v
+     else if(a.includes(v))answers[q.key]=a.filter(x=>x!==v)
+     else answers[q.key]=exclusive.includes(v)?[v]:a.filter(x=>!exclusive.includes(x)).concat(v)
+     update()
+    }
+   }
+  }
+  if(q.type==='num'||q.type==='text'||q.other){
+   const label=add(wrap,'label',q.other?'Свой вариант':q.label,'form-label')
+   input=add(label,'input','','form-control')
+   if(q.type==='num')Object.assign(input,{type:'number',min:q.min,max:q.max,step:q.step||1,placeholder:q.ph||''})
+   input.maxLength=q.other?120:600
+   input.oninput=()=>{
+    if(q.other)answers[q.key+'Text']=input.value.trim()
+    else if(q.type==='text')answers[q.key]=input.value.trim()||null
+    else answers[q.key]=input.value===''?null:input.valueAsNumber
+    update()
+   }
+  }
+  fields.push({q,wrap,buttons,input,i})
+ }
+})
+function restore(state){
+ const p=state?.privateContent
+ if(p?.id===config.id&&panels[p.step]&&p.answers){step=p.step;answers=p.answers}
+ refresh()
+}
+back.onclick=()=>{if(step){step--;update()}}
+next.onclick=async()=>{
+ const data={}
+ for(const {q,i,input} of fields){
+  if(i>step||!active(q))continue
+  const v=answers[q.key]
+  if((q.req&&(v==null||v.length===0))||(input&&!input.checkValidity())||(has(q.key,'Другое')&&!answers[q.key+'Text'])){
+   step=i;refresh();alert.textContent='Проверь поле «'+(q.label||config.steps[i].title)+'»';return
+  }
+  if(v!=null)data[q.key]=v
+  if(has(q.key,'Другое'))data[q.key+'Text']=answers[q.key+'Text']
+ }
+ if(step<panels.length-1){step++;update();return}
+ if(!host?.sendFollowUpMessage){alert.textContent='Этот клиент не поддерживает отправку ответов. Данные не отправлены.';return}
+ if(config.kind==='diary'&&((data.weight==null)!==(data.rules==='Без замера'))){step=0;refresh();alert.textContent='Уточни, был ли замер веса.';return}
+ const payload={mode:config.mode,kind:config.kind,date:config.date,data}
+ const prompt='FitCoach. Сохрани ответы в локальную SQLite через scripts/coach.py скилла FitCoach и разбери их по SKILL.md. Данные анкеты: '+JSON.stringify(payload)
+ next.disabled=true
+ try{
+  await host.sendFollowUpMessage({prompt,title:'Передать ответы FitCoach в чат для сохранения и разбора?'})
+  status.textContent='Проверь подтверждение сохранения в чате.'
+ }catch{alert.textContent='Отправка не завершена. Можно повторить.'}
+ finally{next.disabled=false}
+}
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)})
+restore(host?.widgetState)
+})()
+</script>
