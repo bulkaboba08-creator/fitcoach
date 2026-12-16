@@ -2,7 +2,12 @@
 <div class="viz-row"><strong>FitCoach</strong><span data-progress></span></div>
 <div data-form></div>
 <p role="alert"></p>
-<div class="viz-row"><button type="button" class="btn" data-back>Назад</button><button type="button" class="btn btn-primary" data-next>Далее</button></div>
+<div style="padding-top:20px;display:flex;justify-content:flex-end">
+  <div class="viz-row">
+    <button type="button" class="btn" data-back>Назад</button>
+    <button type="button" class="btn btn-primary" style="white-space:normal;height:auto;min-height:34px;max-width:100%" data-next>Далее</button>
+  </div>
+</div>
 <p aria-live="polite"></p>
 </div>
 <script>
@@ -40,7 +45,7 @@ function update(){
 function refresh(){
  panels.forEach((p,i)=>p.style.display=i===step?'':'none')
  const met=config.met[answers.type]
- estimate.textContent=step===1&&met&&answers.minutes>0?'Расход сверх покоя ≈ '+Math.round((met-1)*(answers.weight||config.weight)*answers.minutes/600)*10+' ккал':''
+ estimate.textContent=step===1&&Number.isFinite(met)&&answers.minutes>0?'Расход сверх покоя ≈ '+Math.round((met-1)*(answers.weight||config.weight)*answers.minutes/600)*10+' ккал':''
  const last=step===panels.length-1
  find('[data-progress]').textContent=config.label+' · '+(step+1)+' из '+panels.length
  back.style.display=step?'':'none'
@@ -72,8 +77,10 @@ config.steps.forEach((s,i)=>{
   if(q.opts){
    if(q.label)add(wrap,'p',q.label)
    const row=add(wrap,'div','','viz-row')
+   row.style.cssText='display:flex;flex-wrap:wrap;gap:8px'
    for(const v of q.opts.concat(q.other?['Другое']:[])){
     const b=add(row,'button',v,'btn')
+    b.style.cssText='white-space:normal;height:auto;min-height:34px;max-width:100%;overflow-wrap:anywhere'
     b.type='button'
     buttons.push([b,v])
     b.onclick=()=>{
@@ -117,11 +124,11 @@ next.onclick=async()=>{
   if(v!=null)data[q.key]=v
   if(has(q.key,'Другое'))data[q.key+'Text']=answers[q.key+'Text']
  }
+ if(step===0&&((data.weight==null)!==(data.rules==='Без замера'))){alert.textContent='Уточни, был ли замер веса.';return}
  if(step<panels.length-1){step++;update();return}
  if(!host?.sendFollowUpMessage){alert.textContent='Этот клиент не поддерживает отправку ответов. Данные не отправлены.';return}
- if(config.kind==='diary'&&((data.weight==null)!==(data.rules==='Без замера'))){step=0;refresh();alert.textContent='Уточни, был ли замер веса.';return}
  const payload={mode:config.mode,kind:config.kind,date:config.date,data}
- const prompt='FitCoach. Сохрани ответы в локальную SQLite через scripts/coach.py скилла FitCoach и разбери их по SKILL.md. Данные анкеты: '+JSON.stringify(payload)
+ const prompt='FitCoach. Сохрани ответы в локальную SQLite через scripts/coach.py скилла FitCoach и разбери их по SKILL.md. Данные дневника: '+JSON.stringify(payload)
  next.disabled=true
  try{
   await host.sendFollowUpMessage({prompt,title:'Передать ответы FitCoach в чат для сохранения и разбора?'})

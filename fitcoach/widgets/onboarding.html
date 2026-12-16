@@ -2,7 +2,12 @@
 <div class="viz-row"><strong>FitCoach</strong><span data-progress></span></div>
 <div data-form></div>
 <p role="alert"></p>
-<div class="viz-row"><button type="button" class="btn" data-back>Назад</button><button type="button" class="btn btn-primary" data-next>Далее</button></div>
+<div style="padding-top:20px;display:flex;justify-content:flex-end">
+  <div class="viz-row">
+    <button type="button" class="btn" data-back>Назад</button>
+    <button type="button" class="btn btn-primary" style="white-space:normal;height:auto;min-height:34px;max-width:100%" data-next>Далее</button>
+  </div>
+</div>
 <p aria-live="polite"></p>
 </div>
 <script>
@@ -28,6 +33,8 @@ function has(key,value){
  return Array.isArray(v)?v.includes(value):v===value
 }
 function active(q){
+ if(q.manyTypes && (answers.types||[]).length<2)return false
+ if(q.maxAge && answers.age>q.maxAge)return false
  return (!q.hideIf||!has(...q.hideIf))&&(!q.showIf||has(...q.showIf))
 }
 function update(){
@@ -69,8 +76,10 @@ config.steps.forEach((s,i)=>{
   if(q.opts){
    if(q.label)add(wrap,'p',q.label)
    const row=add(wrap,'div','','viz-row')
+   row.style.cssText='display:flex;flex-wrap:wrap;gap:8px'
    for(const v of q.opts.concat(q.other?['Другое']:[])){
     const b=add(row,'button',v,'btn')
+    b.style.cssText='white-space:normal;height:auto;min-height:34px;max-width:100%;overflow-wrap:anywhere'
     b.type='button'
     buttons.push([b,v])
     b.onclick=()=>{

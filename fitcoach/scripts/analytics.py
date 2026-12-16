@@ -1,6 +1,7 @@
-from datetime import timedelta, date
+from datetime import date, timedelta
 from statistics import mean
-from database import get, rows, latest
+
+from database import get, latest, rows
 
 
 def summary(entries):
@@ -13,9 +14,12 @@ def summary(entries):
         days=len(entries),
         measurements=len(weights),
         avg_kg=round(mean(weights), 2) if weights else None,
+        intake_days=sum(e.get("intake") is not None for e in entries),
+        food_partial=sum(e["food"] == "Частично" for e in entries),
+        food_missed=sum(e["food"] == "Нет" for e in entries),
         food_ok=sum(e["food"] == "Да" for e in entries),
         workouts=sum(bool(e.get("minutes")) for e in entries),
-        minutes=sum(e.get("minutes", 0) for e in entries),
+        minutes=sum(e.get("minutes") or 0 for e in entries),
         sleep_h=average("sleep"),
         steps=average("steps"),
         intake_kcal=average("intake"),
@@ -54,12 +58,26 @@ def report(db, today):
             notes.append("Сначала уточнить соблюдение рациона. Не менять калорийность.")
         else:
             goal = get(db, "profile").get("goal")
-            if (goal == "Набрать мышечную массу" and delta <= 0) or (
-                goal == "Похудеть" and delta >= 0
-            ):
+            if goal == "Набрать мышечную массу":
+                if delta <= 0:
+                    notes.append("Проверь размер порций, пропуски еды, шаги и кардио.")
+                else:
+                    notes.append("Уточни динамику рабочих весов и восстановление.")
+            elif goal == "Похудеть":
+                if delta < 0:
+                    notes.append(
+                        "Уточни самочувствие, восстановление и результаты тренировок."
+                    )
+                else:
+                    notes.append("Проверь условия замеров, режим питания и активность.")
+            elif goal == "Держать форму":
                 notes.append(
-                    "Динамика расходится с целью. Проверить порции, режим и условия замеров."
+                    "Сравни изменение с обычными колебаниями за прошлые недели."
                 )
+            elif goal == "Больше двигаться для здоровья":
+                notes.append("Сравни шаги, регулярность занятий и самочувствие.")
+            else:
+                notes.append("Уточни критерий успеха для выбранной цели.")
     else:
         notes.append("Для сравнения нужно минимум три утренних замера в каждой неделе.")
 
@@ -73,7 +91,9 @@ def report(db, today):
         notes.append(
             "Три дня подряд низкие оценки. Обсудить восстановление и консультацию врача."
         )
+    needs_review = bool(get(db, "plan-review"))
     return dict(
+        plan_needs_review=needs_review,
         previous=previous,
         week=week,
         month=window(29, 0),
@@ -81,7 +101,7 @@ def report(db, today):
         due=due,
         prompts=notes,
         last_entries=list(history.items())[-3:],
-        plan=latest(db, "plan"),
+        plan=None if needs_review else latest(db, "plan"),
         pending=latest(db, "proposal"),
         last_review={k: latest(db, "check-" + k) for k in ("week", "month")},
     )

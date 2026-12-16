@@ -10,7 +10,7 @@ const root=document.getElementById('fc-__ID__')
 const points=__POINTS__
 const weights=points.map(p=>p[1]).filter(x=>x!=null)
 const status=root.querySelector('p')
-root.querySelector('[data-summary]').textContent=weights.length+' замеров по правилам'
+root.querySelector('[data-summary]').textContent='Число замеров по правилам – '+weights.length
 if(!weights.length){status.textContent='Пока нет сопоставимых утренних замеров.';return}
 const low=Math.min(...weights)-.2,high=Math.max(...weights)+.2
 const ns='http://www.w3.org/2000/svg'
@@ -29,7 +29,7 @@ for(const fraction of [0,.5,1]){
  mark(svg,'text',{x:0,y:y+4,fill:'currentColor','font-size':12}).textContent=format(high-(high-low)*fraction)
 }
 points.forEach(([date,w],i)=>{
- const x=(16+i*80/29)+'%'
+ const x=(17+i*76/29)+'%'
  if([0,10,20,29].includes(i))mark(svg,'text',{x,y:204,'text-anchor':'middle','font-size':12,fill:'currentColor'}).textContent=date
  if(w==null){prev=null;return}
  const y=20+(high-w)*155/(high-low)

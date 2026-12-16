@@ -1,19 +1,33 @@
 import argparse
 import datetime as dt
 import json
-import os
 import secrets
-import database
-import analytics
-from calculations import result, MET, NO_TRAIN, net_energy
 import sys
 from pathlib import Path
 
+import analytics
+import database
+from calculations import MET, NO_TRAIN, WEEKLY_KEYS, net_energy, result
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
 TODAY = dt.date.today()
 PROFILE = json.loads((ASSETS / "questions.json").read_text())
+
+
+# При смешанном графике одной длительности недостаточно.
+for kind, key in WEEKLY_KEYS.items():
+    PROFILE[4]["qs"].append(
+        dict(
+            key=key,
+            type="num",
+            min=1,
+            max=10080,
+            manyTypes=True,
+            label=f"{kind} – минут за неделю",
+            showIf=["types", kind],
+        )
+    )
 
 
 def encode(value):
@@ -114,10 +128,14 @@ def validate(steps, data):
                 and not matches(q["showIf"])
             ):
                 continue
+            if q.get("manyTypes") and len(data.get("types", [])) < 2:
+                continue
+            if "maxAge" in q and data["age"] > q["maxAge"]:
+                continue
             key = q["key"]
             allowed.add(key)
             v = data.get(key)
-            if v is None or v == []:
+            if v is None or (q["type"] == "multi" and v == []):
                 if q.get("req"):
                     raise ValueError(key)
                 continue
@@ -139,6 +157,8 @@ def validate(steps, data):
             values = v if q["type"] == "multi" else [v]
             choices = q["opts"] + (["Другое"] if q.get("other") else [])
             if not isinstance(values, list) or any(t not in choices for t in values):
+                raise ValueError(key)
+            if len(set(values)) != len(values):
                 raise ValueError(key)
             if len(values) > 1 and set(values) & {
                 NO_TRAIN,
@@ -163,7 +183,9 @@ def validate(steps, data):
 def save(db, mode, packet):
     if packet["mode"] != mode:
         raise ValueError("Проверь режим")
-    data = packet["data"]
+    if not isinstance(packet["data"], dict):
+        raise ValueError("Ожидается объект с ответами")
+    data = {k: v for k, v in packet["data"].items() if v is not None}
     kind = packet["kind"]
     profile = database.get(db, "profile")
     if (
@@ -174,8 +196,13 @@ def save(db, mode, packet):
         database.put(db, "draft", "", data)
     elif kind == "profile":
         validate(PROFILE, data)
+        if sum(data.get(key) or 0 for key in WEEKLY_KEYS.values()) > 10080:
+            raise ValueError("Проверь суммарное время за неделю")
         if profile and profile != data:
             database.append(db, "old-profile", profile)
+            db.execute("DELETE FROM records WHERE kind='proposal'")
+            if database.latest(db, "plan"):
+                database.put(db, "plan-review", "", True)
         database.put(db, "profile", "", data)
         profile = data
     elif kind == "diary" and profile:
@@ -232,13 +259,21 @@ def widget(db, args, profile):
             else database.get(db, "diary", str(args.date))
         )
         answers.pop("kcal", None)
+        steps = PROFILE if onboarding else diary(profile)
+        if not onboarding and answers.get("type") not in (None, "Нет"):
+            if answers["type"] not in next(
+                (q["opts"] for q in steps[1]["qs"] if q["key"] == "type"), []
+            ):
+                raise ValueError(
+                    "В этот день был другой вид занятия. Сначала уточни запись через history."
+                )
         config = dict(
             id=uid,
             mode=args.mode,
             kind=args.action,
             date=str(args.date),
             label=label if onboarding else label + " · " + args.date.strftime("%d.%m"),
-            steps=PROFILE if onboarding else diary(profile),
+            steps=steps,
             answers=answers,
             step=int(bool(onboarding and draft and not profile)),
         )
@@ -300,24 +335,25 @@ def process(db, args):
             dict(date=str(TODAY), summary=review["summary"], stats=db_report[period]),
         )
         return {"saved": period}
-    if action == "approve":
+    if action == "plan":
+        # Старый вызов допустим только для уже показанной версии.
+        pending = database.latest(db, "proposal")
+        if not args.confirmed or not pending or pending["plan"] != json.load(sys.stdin):
+            raise ValueError(
+                "Сначала предложи план через propose и согласуй его по номеру"
+            )
+    if action in ("approve", "plan"):
         pending = database.latest(db, "proposal")
         if not pending or pending["id"] != args.id or pending["profile"] != profile:
             raise ValueError("Проверь номер предложения и актуальность анкеты")
         plan = pending["plan"]
         database.append(db, "plan", plan)
-        db.execute("DELETE FROM records WHERE kind='proposal'")
+        db.execute("DELETE FROM records WHERE kind IN ('proposal', 'plan-review')")
         return {"approved": args.id, "plan": plan}
-    if action in ("propose", "plan"):
+    if action == "propose":
         plan = json.load(sys.stdin)
         if not isinstance(plan, dict) or not plan:
             raise ValueError("Пустой план")
-        if action == "plan":
-            if not args.confirmed:
-                raise ValueError("Для записи согласованного плана нужен --confirmed")
-            database.append(db, "plan", plan)
-            db.execute("DELETE FROM records WHERE kind='proposal'")
-            return {"saved": "plan"}
         for key in ("meals", "training", "recovery"):
             if not plan.get(key):
                 raise ValueError(key)

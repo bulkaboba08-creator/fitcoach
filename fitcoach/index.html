@@ -137,7 +137,8 @@ function report(){
  const a=avg(weights.slice(0,7)),b=avg(weights.slice(7))
  const fmt=v=>v==null?'Нет замеров':v.toFixed(1).replace('.',',')+' кг'
  const g=add('div','',article,'stats')
- const change=a&&b?Math.round((b-a)*10)/10:null
+ const enough=weights.slice(0,7).filter(Boolean).length>=3&&weights.slice(7).filter(Boolean).length>=3
+ const change=enough?Math.round((b-a)*10)/10:null
  for(const [title,value] of [['Первая неделя',fmt(a)],['Вторая неделя',fmt(b)],['Изменение',change==null?'Нет данных':(change>0?'+':'')+fmt(change)]]){
  const f=add('div','',g);add('small',title,f);add('b',value,f)
  }
@@ -156,7 +157,6 @@ function report(){
  const count=days.filter(Boolean).length,food=days.filter(d=>d?.food==='Да').length
  const summary=[mode.value==='demo'?'Учебные данные':'Мои записи','Цель: '+(profile.goal==='Другое'?profile.goalText:profile.goal),'Заполнено дней: '+count+' из 14. Питание по плану: '+food+'.','Средний вес: '+fmt(a)+' и '+fmt(b)+'. Замеров по неделям: '+weights.slice(0,7).filter(Boolean).length+' и '+weights.slice(7).filter(Boolean).length+'.','Тренировок: '+days.filter(d=>d&&d.type!=='Нет').length+'. Дней с самочувствием 1–2: '+days.filter(d=>d&&+d.well<=2).length+'.'].join('\n')
  add('p',summary.split('\n').slice(2,3)[0]+' '+summary.split('\n').at(-1))
- const enough=weights.slice(0,7).filter(Boolean).length>=3&&weights.slice(7).filter(Boolean).length>=3
  add('div',!enough?'Пока мало сопоставимых замеров. Запиши вес хотя бы в три утра каждой недели.':change<0&&profile.goal==='Набрать мышечную массу'?'Цель – набор массы, а средний вес снизился. В какие дни было трудно следовать плану питания?':'Сравни условия взвешивания и отметки о питании за обе недели.',article,'callout')
  button(article,'Скопировать сводку для чата',async()=>{
  try{await navigator.clipboard.writeText(summary);message('Сводка скопирована. Вставь ее в чат.')}catch{const t=add('textarea');t.value=summary;t.select();message('Скопируй выделенный текст вручную.')}

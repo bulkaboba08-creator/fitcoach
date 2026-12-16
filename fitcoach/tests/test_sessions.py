@@ -53,6 +53,37 @@ class Sessions(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_age_boundary(self):
+        def check(**changes):
+            packet = dict(
+                mode="test", kind="profile", data=dict(self.profile, **changes)
+            )
+            self.call("save", packet)
+            return self.call("start")["estimates"]
+
+        for age, rest in [(18, 1764), (19, 1759)]:
+            adult = check(age=age)
+            self.assertEqual(adult["rest_kcal"], rest)
+            self.assertIn("example_kcal", adult)
+        teen = check(age=17, total_activity="Минимальная активность")
+        self.assertEqual(teen["daily_kcal"], 2929)
+        self.assertNotIn("example_kcal", teen)
+        self.assertNotIn("protein_g", teen)
+        younger = check(
+            age=14,
+            sex="Женский",
+            total_activity="Очень высокая активность",
+            goal="Похудеть",
+            special="Да",
+        )
+        self.assertEqual(younger["daily_kcal"], 3310)
+        self.assertIn("врача", younger["clarify"])
+        self.assertNotIn("example_kcal", younger)
+        for args in [{}, {"total_activity": "Не знаю"}]:
+            unknown = check(age=16, **args)
+            self.assertNotIn("daily_kcal", unknown)
+            self.assertEqual(len(unknown["by_activity_kcal"]), 4)
+
     def test_multiple_choices(self):
         self.profile.update(types=["Силовые", "Бег"], exclude=["Рыбу", "Орехи"])
         packet = dict(mode="test", kind="profile", data=self.profile)
@@ -60,6 +91,73 @@ class Sessions(unittest.TestCase):
         self.assertEqual(self.call("start")["profile"], self.profile)
         self.profile["types"].append("Без тренировок, только питание и шаги")
         self.call("save", packet, fail=True)
+
+    def test_profile_change(self):
+        plan = dict(meals=["Обед"], training=["Зал"], recovery="Сон")
+        token = self.call("propose", plan)["proposed"]
+        self.call("approve", None, "--id", token)
+        stale = self.call("propose", plan)["proposed"]
+        updated = dict(self.profile, group="Освобождение")
+        self.call("save", dict(mode="test", kind="profile", data=updated))
+        state = self.call("start")
+        self.assertTrue(state["plan_needs_review"])
+        self.assertIsNone(state["pending"])
+        self.assertIsNone(state["plan"])
+        self.assertIn(plan, self.call("history")["plans"].values())
+        self.call("approve", None, "--id", stale, fail=True)
+        self.call("plan", plan, "--confirmed", fail=True)
+        revised = dict(plan, training=["Уточнить ограничения"])
+        new = self.call("propose", revised)["proposed"]
+        self.call("approve", None, "--id", new)
+        self.assertEqual(self.call("start")["plan"], revised)
+
+    def test_mixed_minutes(self):
+        profile = dict(self.profile, types=["Бег", "Силовые"], running=60, strength=120)
+        packet = dict(mode="test", kind="profile", data=profile)
+        self.assertEqual(self.call("save", packet)["estimates"]["daily_kcal"], 2266)
+        del profile["running"]
+        self.assertIn("clarify", self.call("save", packet)["estimates"])
+        profile["types"] = ["Силовые", "Силовые"]
+        self.call("save", packet, fail=True)
+        profile["types"] = []
+        self.call("save", packet, fail=True)
+
+    def test_diary_validation(self):
+        row = dict(
+            rules="Без замера",
+            quality="5",
+            well="4",
+            mood="5",
+            food="Да",
+            type="Силовые",
+            sleep=8,
+        )
+        packet = dict(mode="test", kind="diary", date=str(date.today()), data=row)
+        self.call("save", packet, fail=True)
+        row.update(weight=72.4, minutes=50)
+        self.call("save", packet, fail=True)
+        row["rules"] = "Да"
+        self.assertEqual(self.call("save", packet)["data"]["kcal"], 240)
+        row.update(minutes=60)
+        self.assertEqual(self.call("save", packet)["data"]["kcal"], 290)
+        self.assertEqual(self.call("start")["week"]["days"], 1)
+        packet["date"] = str(date.today() + timedelta(days=1))
+        self.call("save", packet, fail=True)
+
+    def test_no_training(self):
+        profile = dict(self.profile, types=["Без тренировок, только питание и шаги"])
+        del profile["freq"], profile["dur"]
+        packet = dict(mode="test", kind="profile", data=profile)
+        self.assertEqual(self.call("save", packet)["estimates"]["daily_kcal"], 2111)
+        entry = dict(
+            rules="Без замера", sleep=7, quality="4", mood="5", well="2", food="Нет"
+        )
+        self.call(
+            "save", dict(mode="test", kind="diary", date=str(date.today()), data=entry)
+        )
+        state = self.call("start")
+        self.assertEqual(state["week"]["workouts"], 0)
+        self.assertIn("самочувствие", " ".join(state["prompts"]))
 
     def test_calendar(self):
         for i in range(30):
